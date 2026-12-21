@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gym log</title>
+<meta name="claude:search" content="A gym workout and body weight tracker. Log exercises with weight, sets and reps, record body weight, and see a trend line and personal bests. A simple fitness log.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#17202b;--mute:#5c6775;--line:#ccd3dc;--acc:#1f5fd0;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#12171e;--card:#1c232d;--ink:#eef2f7;--mute:#9ba7b6;--line:#34404f;--acc:#6ea2ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#12171e;--card:#1c232d;--ink:#eef2f7;--mute:#9ba7b6;--line:#34404f;--acc:#6ea2ff;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px Barlow,system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:16px}
+h1{font-weight:800;font-size:2rem;margin:4px 0 12px}
+h2{font-size:1.15rem;margin:24px 0 8px}
+nav{display:flex;gap:8px}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card);min-width:0}
+nav button{flex:1;font-weight:600}
+nav button[aria-pressed=true],.go{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:600}
+form{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+label{font-size:.85rem;color:var(--mute);display:grid;gap:4px}
+input{width:100%;color:var(--ink)}
+.wide{grid-column:1/-1}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+small{color:var(--mute);display:block}
+li button{padding:6px 10px;font-size:.85rem}
+svg{width:100%;background:var(--card);border-radius:8px}
+#msg{color:var(--mute)}
+select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
+.card{background:var(--card);border-radius:8px;padding:12px;margin-top:8px}.card p{margin:6px 0}a{color:var(--acc)}
+.set{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+details{background:var(--card);border-radius:8px;margin-top:8px;padding:0 12px}summary{padding:14px 0;font-weight:600;cursor:pointer}details>*:last-child{margin-bottom:12px}
+details input,details button{background:var(--bg)}.in{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.in .wide{grid-column:1/-1}.full{width:100%;margin-top:12px}
+input[type=checkbox]{width:auto}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;margin-bottom:8px;align-items:center}.cal strong{grid-column:span 5}.cal button{padding:8px 0}.cal .has{border:2px solid var(--acc);font-weight:800}.cal [aria-pressed=true]{background:var(--acc);color:var(--bg)}
+nav button{padding:8px 2px;font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Gym log</h1>
+<nav><button data-t="g" aria-pressed="true">Today</button><button data-t="m" aria-pressed="false">My plan</button><button data-t="c" aria-pressed="false">Calendar</button><button data-t="h" aria-pressed="false">Progress</button><button data-t="p" aria-pressed="false">Profile</button></nav>
+<p id="msg" role="status">Loading your log…</p>
+<section id="g"><form id="fg"><label class="wide">What day is it?<select id="day"></select></label><label class="wide">Date<input name="date" type="date" required></label><div class="wide" id="today"></div><button class="go wide" disabled>Save workout</button></form></section>
+<section id="m" hidden><label>Day to edit<select id="pday"></select></label><div id="plan"></div><button class="full" id="addx">Add exercise</button><button class="full go" id="savep" disabled>Save plan</button></section>
+<section id="c" hidden><div class="cal"><button id="prevm" aria-label="Previous month">‹</button><strong id="mon"></strong><button id="nextm" aria-label="Next month">›</button></div><div class="cal" id="cal"></div><ul id="lg"></ul></section>
+<section id="h" hidden><div id="prog"></div></section>
+<section id="p" hidden>
+<form id="fp"><label class="wide">Name<input name="nm" maxlength="60"></label><label>Age<input name="age" type="number" min="5" max="110" required></label><label>Height (cm)<input name="cm" type="number" min="80" max="250" step="0.1" required></label><label>Weight (kg)<input name="kg" type="number" min="20" max="350" step="0.1" required></label><label class="wide">Weigh-in date<input name="date" type="date" required></label><button class="go wide" disabled>Save profile</button></form>
+<div class="card" id="bmi">Save your profile to see your BMI.</div>
+<h2>Body weight trend</h2><div id="chart"></div><ul id="lw"></ul>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let items=[],store,filled=false,shown='',seen=false,plan=[],sel='',ym='';
+const D=['Push','Pull','Legs','Running','Upper body','Lower body and core','Recovery or light run','Other'];
+// day|name|sets|reps|kg|muscles|recovery|how|alternative
+const X=`1|Incline Dumbbell Press|3|10|30|Upper chest, front delts, triceps|48–72 h|Bench at 30°. Lower to upper chest, elbows about 45° out, press up.|Incline Smith Machine Press
+1|Flat Dumbbell Bench Press|3|12|32.5|Chest, triceps, front delts|48–72 h|Shoulder blades back, feet planted. Lower to chest level, press up.|Machine Chest Press
+1|Seated Overhead Dumbbell Press|3|10|25|Shoulders, triceps|48–72 h|Brace, start at ear height, press overhead without arching.|Machine Shoulder Press
+1|Seated Dumbbell Lateral Raises|3|15|13|Side delts|24–48 h|Soft elbows. Raise to shoulder height, lower slowly.|Cable Lateral Raise
+1|Chest Fly|3|15|65|Chest|48 h|Slight elbow bend. Hug the arms together, open until a gentle stretch.|Dumbbell Fly
+1|Cable Tricep Pushdowns|3|15|18|Triceps|24–48 h|Elbows pinned to sides. Straighten arms fully, return slowly.|Dumbbell Overhead Extension
+2|Pull-Up|3|10|0|Lats, biceps, upper back|48–72 h|Hang, pull shoulders down, drive elbows to ribs until chin clears bar.|Assisted Pull-Up
+2|Lat Pulldown|3|10|50|Lats, biceps|48–72 h|Pull the bar to upper chest, elbows down. Avoid swinging.|Band Pulldown
+2|Seated Cable Row|3|12|40|Mid back, lats, biceps|48–72 h|Chest tall. Pull to lower ribs, squeeze shoulder blades.|One-Arm Dumbbell Row
+2|Chest-Supported Machine Row|3|12|35|Mid and upper back|48–72 h|Chest on pad, pull elbows back, lower with control.|Incline Bench Dumbbell Row
+2|Dumbbell Rear Delt Flyes|3|15|10|Rear delts, upper back|24–48 h|Hinge forward, raise arms out wide with soft elbows.|Reverse Pec Deck
+2|Dumbbell Bicep Curls|3|12|12.5|Biceps|24–48 h|Elbows still, curl up palms facing up, lower slowly.|Cable Curl
+2|Incline Hammer Curls|3|15|12.5|Biceps, forearms|24–48 h|Lie back on incline, palms facing each other, curl.|Rope Hammer Curl
+3|Barbell Squat|3|10|80|Quads, glutes|48–72 h|Bar on upper back, brace, sit down between hips, knees track toes, stand.|Hack Squat
+3|Seated Leg Extensions|3|15|99|Quads|48 h|Pad above ankles. Straighten knees, lower slowly.|Bulgarian Split Squat
+3|Barbell Romanian Deadlifts|3|12|80|Hamstrings, glutes, lower back|48–72 h|Push hips back, flat back, bar close to legs, then drive hips forward.|Dumbbell Romanian Deadlift
+3|Prone Leg Curl|3|15|52|Hamstrings|48 h|Hips on pad, curl heels toward glutes, lower slowly.|Seated Leg Curl
+3|Machine Calf Raises|3|15|85|Calves|24–48 h|Full stretch at bottom, rise high, pause.|Single-Leg Dumbbell Calf Raise
+3|Hanging Knee Raises|3|15|0|Abs, hip flexors|24–48 h|No swinging. Curl knees up and tilt pelvis.|Captain's Chair Knee Raise
+4|Easy run/walk (minutes)|1|15|0|Heart, lungs, legs|24 h|Alternate 1–2 min jog and brisk walk. Stop before form breaks down.|Stationary Bike
+5|Close-Grip Lat Pulldown|3|10|52|Lats, biceps|48–72 h|Narrow handle to upper chest, elbows close.|Close-Grip Chin-Up
+5|Single-Arm Cable Rows|3|12|18|Lats, mid back (reps per side)|48 h|Pull elbow to hip without twisting.|One-Arm Dumbbell Row
+5|Dumbbell Lateral Raises|3|15|12.5|Side delts|24–48 h|Raise to shoulder height, no swinging.|Cable Lateral Raise
+5|Dips|3|12|0|Chest, triceps, front delts|48–72 h|Lower until upper arms are about level, press up.|Assisted Dip Machine
+5|EZ-Bar Preacher Curls|3|12|25|Biceps|48 h|Upper arms on pad, curl, lower without locking hard.|Dumbbell Preacher Curl
+5|Overhead Cable Tricep Extensions|3|12|30|Triceps (long head)|48 h|Elbows pointing forward, stretch behind head, extend.|Overhead Dumbbell Extension
+6|Leg Press Machine|3|12|160|Quads, glutes|48–72 h|Feet shoulder width, lower with hips on seat, don't lock knees.|Goblet Squat
+6|Machine Hip Thrusts|3|10|85|Glutes, hamstrings|48–72 h|Chin tucked, drive through heels, squeeze glutes at top.|Barbell Hip Thrust
+6|Seated Leg Curls|3|12|70|Hamstrings|48 h|Thigh pad snug, curl down, return slowly.|Prone Leg Curl
+6|Seated Leg Extensions|3|15|99|Quads|48 h|Straighten knees, lower slowly.|Bulgarian Split Squat
+6|Hanging Leg Raises|3|15|0|Abs, hip flexors|24–48 h|Raise legs while curling pelvis, no swing.|Lying Leg Raise
+6|Cable Crunches|3|15|65|Abs|24–48 h|Hips still, curl ribs toward pelvis.|Weighted Floor Crunch
+6|Planks (seconds)|3|60|0|Deep core|24 h|Elbows under shoulders, body straight, breathe.|Dead Bug
+7|Very easy jog/walk (minutes)|1|10|0|Recovery|0–24 h|Optional. Keep it gentle, or rest.|Light mobility`.split('\n').map(l=>l.split('|'));
+const now=new Date(),today=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+for(const f of [fg,fp]) f.elements.date.value=today;
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text||'';if(cls)e.className=cls;return e};
+const field=(label,value,type='number')=>{const l=el('label',label),n=el('input');n.type=type;if(type==='number'){n.min=0;n.step='any'}n.value=value;l.append(n);return l};
+const S=i=>i.log||Array.from({length:i.sets},()=>({kg:i.kg,reps:i.reps}));
+const maxKg=i=>Math.max(...S(i).map(x=>x.kg));
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let draft=read('gymdraft');if(draft?.date!==today)draft={date:today,x:{}};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>document.querySelectorAll('nav button').forEach(x=>{x.setAttribute('aria-pressed',x===b);$(x.dataset.t).hidden=x!==b}));
+D.slice(0,7).forEach((d,i)=>{for(const s of [day,pday])s.add(new Option(`Day ${i+1}: ${d}`,i+1))});
+day.value=pday.value=read('gymday')||'1';
+const defaults=()=>X.map(x=>({d:x[0],n:x[1],s:+x[2],r:+x[3],k:+x[4]}));
+function card(p){
+  const key=p.d+'|'+p.n,st=draft.x[key]||{},info=X.find(x=>x[1]===p.n),name=st.alt?info[8]:p.n;
+  const c=el('details'),sum=el('summary',(st.done?'✓ ':'')+name),list=el('div');
+  c.open=!!st.open;c.append(sum);
+  const best=items.filter(i=>i.type==='g'&&i.name===name).flatMap(i=>S(i).map(v=>({...v,date:i.date}))).sort((a,b)=>b.kg-a.kg||b.reps-a.reps)[0];
+  c.append(el('p',best?`Personal best: ${best.kg?best.kg+' kg × ':''}${best.reps} reps (${best.date})`:'Personal best: none yet. Save this exercise to set one.'),el('small',`Plan: ${p.s} sets × ${p.r} reps${p.k&&!st.alt?', '+p.k+' kg':''}`));
+  const prev=items.filter(i=>i.type==='g'&&i.name===name).sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at)[0];
+  const sets=st.sets||(prev?S(prev):Array.from({length:p.s},()=>({kg:st.alt?'':p.k,reps:p.r})));
+  const done=el('input');done.type='checkbox';done.checked=!!st.done;
+  const keep=()=>{draft.x[key]={alt:st.alt,open:c.open,done:done.checked,sets:[...list.children].map(d=>{const [k,r]=d.querySelectorAll('input');return{kg:k.value,reps:r.value}})};write('gymdraft',draft)};
+  const add=v=>{const d=el('div','','set'),n=list.children.length+1;d.append(field(`Set ${n}: kg`,v.kg),field(`Set ${n}: reps`,v.reps));list.append(d)};
+  sets.forEach(add);
+  const btn=(t,f)=>{const b=el('button',t);b.type='button';b.onclick=f;return b};
+  const tick=el('label',' Done, include when saving');tick.style.display='block';tick.prepend(done);
+  c.append(list,btn('Add set',()=>{add(sets.at(-1)||{kg:'',reps:''});done.checked=true;keep()}),btn('Remove set',()=>{if(list.children.length>1)list.lastChild.remove();keep()}),tick);
+  if(info){
+    const a=el('a','Watch demo videos');a.href='https://www.youtube.com/results?search_query='+encodeURIComponent(name+' proper form');a.target='_blank';a.rel='noopener';
+    c.append(el('p',`Works: ${info[5]}. Recovery: ${info[6]}.`),el('p',st.alt?'Alternative exercise: pick a weight that suits you.':info[7]),a,el('p'),
+      btn(st.alt?'Back to '+p.n:'Machine busy? Use '+info[8],()=>{draft.x[key]={alt:!st.alt,open:true};write('gymdraft',draft);drawToday()}));
+  }
+  list.oninput=()=>{done.checked=true;keep()};done.onchange=keep;c.ontoggle=()=>{if(c.open!==!!draft.x[key]?.open)keep()};
+  c.get=()=>done.checked&&{key,name,log:draft.x[key].sets.filter(v=>v.reps!=='').map(v=>({kg:+v.kg,reps:+v.reps}))};
+  return c;
+}
+function drawToday(){
+  const l=plan.filter(p=>p.d===day.value&&p.n);$('today').replaceChildren(...l.map(card));
+  if(!l.length)$('today').textContent='Nothing planned for this day. Add exercises under My plan.';
+}
+function drawPlan(){
+  $('plan').textContent='';
+  plan.filter(p=>p.d===pday.value).forEach(p=>{
+    const box=el('div','','card in');
+    for(const [t,k,cls] of [['Exercise','n','wide'],['Sets','s'],['Reps','r'],['kg','k']]){
+      const l=field(t,p[k],k==='n'?'text':'number');if(cls)l.className=cls;
+      l.lastChild.oninput=e=>p[k]=k==='n'?e.target.value:+e.target.value;box.append(l)}
+    const x=el('button','Remove','wide');x.onclick=()=>{plan.splice(plan.indexOf(p),1);drawPlan()};box.append(x);$('plan').append(box);
+  });
+}
+day.onchange=()=>{write('gymday',day.value);drawToday()};
+pday.onchange=drawPlan;
+addx.onclick=()=>{plan.push({d:pday.value,n:'',s:3,r:10,k:0});drawPlan()};
+savep.onclick=async()=>{
+  plan=plan.map(p=>({...p,n:p.n.trim()})).filter(p=>p.n);
+  try{await store.put('plan',{type:'plan',list:plan,at:Date.now()});msg.textContent='Plan saved.';drawPlan();drawToday()}
+  catch(e){msg.textContent='Couldn’t save the plan. Try again.'}
+};
+function row(ul,title,sub,id){
+  const li=el('li'),d=el('div',title);d.append(el('small',sub));li.append(d);
+  if(id){const x=el('button','Delete');x.onclick=async()=>{
+    if(x.textContent==='Delete'){x.textContent='Tap to confirm';return}
+    try{await store.del(id)}catch(e){msg.textContent='Couldn’t delete. Try again.'}};li.append(x)}
+  ul.append(li);
+}
+function render(){
+  const list=items.filter(i=>i.date).sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at);
+  const g=list.filter(i=>i.type==='g'),w=list.filter(i=>i.type==='w');
+  lg.textContent=lw.textContent='';
+  sel=sel||today;ym=ym||sel.slice(0,7);drawCal(g);drawEx(g);
+  g.forEach((i,n)=>{
+    const p=g.slice(n+1).find(o=>o.name===i.name);let c='First log';
+    if(p){const k=+(maxKg(i)-maxKg(p)).toFixed(2),d=S(i).length-S(p).length;c=`vs last time: ${k>0?'+':''}${k} kg top weight, ${d>0?'+':''}${d} sets`}
+    if(i.date===sel)row(lg,`${i.name}, ${i.date}`,S(i).map(v=>`${v.kg} kg × ${v.reps}`).join(', ')+'. '+c,i.id)});
+  w.forEach(i=>row(lw,i.kg+' kg',i.date,i.id));
+  if(!g.some(i=>i.date===sel))row(lg,`Nothing saved on ${sel}`,'Days with a blue outline have workouts.');
+  chart(w.slice().reverse());
+  const saved=items.find(i=>i.id==='plan'),next=saved?saved.list:defaults(),j=JSON.stringify(next);
+  const sig=g.map(i=>i.id).join();const fresh=sig!==seen;seen=sig;
+  if(j!==shown){shown=j;plan=next.map(p=>({...p}));drawPlan();drawToday()}else if(fresh)drawToday();
+  const p=items.find(i=>i.type==='p');
+  if(p){
+    const kg=w[0]?w[0].kg:p.kg,v=(kg/(p.cm/100)**2).toFixed(1);
+    if(!filled){for(const k of ['nm','age','cm'])fp.elements[k].value=p[k];fp.elements.kg.value=kg;filled=true}
+    const c=p.age<18?'Adult categories don’t apply under 18.':(v<18.5?'Underweight':v<23?'Healthy range':v<27.5?'Overweight':'Obese range')+' (Asian cut-offs). BMI can’t tell muscle from fat.';
+    bmi.textContent=`${p.nm?p.nm+', ':''}BMI ${v} at ${kg} kg. ${c}`;
+  }
+}
+function drawCal(g){
+  const [y,m]=ym.split('-').map(Number);
+  mon.textContent=new Date(y,m-1).toLocaleDateString('en-GB',{month:'long',year:'numeric'});
+  $('cal').replaceChildren(...['Mo','Tu','We','Th','Fr','Sa','Su'].map(t=>el('small',t)));
+  for(let n=(new Date(y,m-1).getDay()+6)%7;n>0;n--)$('cal').append(el('span'));
+  for(let d=1;d<=new Date(y,m,0).getDate();d++){
+    const date=`${ym}-${String(d).padStart(2,'0')}`,has=g.some(i=>i.date===date),b=el('button',d,has?'has':'');
+    b.setAttribute('aria-pressed',date===sel);b.setAttribute('aria-label',date+(has?', workout saved':''));
+    b.onclick=()=>{sel=date;render()};$('cal').append(b);
+  }
+}
+const move=n=>{const [y,m]=ym.split('-').map(Number),d=new Date(y,m-1+n);ym=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;render()};
+prevm.onclick=()=>move(-1);nextm.onclick=()=>move(1);
+function drawEx(g){
+  const box=$('prog'),open=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.n));
+  box.textContent=g.length?'':'No exercises yet. Save a workout from the Today tab.';
+  [...new Set(g.map(i=>i.name))].sort().forEach(name=>{
+    const l=g.filter(i=>i.name===name),useKg=l.some(i=>maxKg(i)>0),by={};
+    l.forEach(i=>by[i.date]=Math.max(by[i.date]||0,useKg?maxKg(i):Math.max(...S(i).map(v=>v.reps))));
+    const best=l.flatMap(i=>S(i).map(v=>({...v,date:i.date}))).sort((a,b)=>b.kg-a.kg||b.reps-a.reps)[0];
+    const d=el('details'),graph=el('div');d.dataset.n=name;d.open=open.has(name);
+    d.append(el('summary',name),el('p',`Personal best: ${best.kg?best.kg+' kg × ':''}${best.reps} reps (${best.date})`),graph);box.append(d);
+    chart(Object.keys(by).sort().map(date=>({date,kg:by[date]})),graph,useKg?'kg':'reps','Save this exercise on two different days to see the line graph.');
+  });
+}
+function chart(w,c=$('chart'),u='kg',empty='Add two weigh-ins to see your trend.'){
+  if(w.length<2){c.textContent=empty;return}
+  const v=w.map(i=>+i.kg),lo=Math.min(...v),hi=Math.max(...v),t=w.map(i=>Date.parse(i.date)),span=t.at(-1)-t[0]||1;
+  const p=w.map((i,n)=>`${10+300*(t[n]-t[0])/span},${110-90*(v[n]-lo)/(hi-lo||1)}`).join(' ');
+  const d=(v.at(-1)-v[0]).toFixed(1);
+  c.innerHTML=`<svg viewBox="0 0 320 130" role="img" aria-label="Trend over time"><polyline points="${p}" fill="none" stroke="var(--acc)" stroke-width="3"/></svg><small>${w[0].date} to ${w.at(-1).date}. Low ${lo} ${u}, high ${hi} ${u}, change ${d>0?'+':''}${d} ${u}</small>`;
+}
+async function save(f,work){
+  const b=f.querySelector('.go');b.disabled=true;
+  try{await work()}catch(e){msg.textContent='Couldn’t save. Try again.'}
+  b.disabled=false;
+}
+fg.onsubmit=e=>{e.preventDefault();const date=fg.elements.date.value;
+  const done=[...$('today').children].map(c=>c.get&&c.get()).filter(v=>v&&v.log.length);
+  if(!done.length){msg.textContent='Tick at least one exercise as done first.';return}
+  save(fg,async()=>{let at=Date.now();
+    for(const v of done){await store.add({type:'g',name:v.name,log:v.log,date,at:at++});delete draft.x[v.key];write('gymdraft',draft)}
+    drawToday();msg.textContent=`Saved ${done.length} exercise(s). See Progress.`})};
+fp.onsubmit=e=>{e.preventDefault();const f=fp.elements,kg=+f.kg.value,date=f.date.value;
+  save(fp,async()=>{
+    if(!items.some(i=>i.type==='w'&&i.date===date&&i.kg===kg))await store.add({type:'w',kg,date,at:Date.now()});
+    await store.put('profile',{type:'p',nm:f.nm.value.trim(),age:+f.age.value,cm:+f.cm.value,kg,at:Date.now()});msg.textContent='Profile saved.'})};
+const ready=()=>document.querySelectorAll('.go').forEach(b=>b.disabled=false);
+function local(){
+  const K='gymlog';
+  try{items=JSON.parse(localStorage.getItem(K))||[]}catch(e){}
+  const save=()=>{try{localStorage.setItem(K,JSON.stringify(items))}finally{render()}};
+  store={add:async o=>{items.push({...o,id:String(o.at)});save()},put:async(k,o)=>{items=items.filter(i=>i.id!==k).concat({...o,id:k});save()},del:async id=>{items=items.filter(i=>i.id!==id);save()}};
+  msg.textContent='Saved only in this browser.';ready();render();
+}
+(async()=>{
+  const db=await window.claude?.use('db'),user=await window.claude?.use('user'),id=await user?.id();
+  if(!db||!id)return local();
+  const col=db.collection('data/users/'+id);
+  store={add:o=>col.doc(String(o.at)).set(o),del:i=>col.doc(i).delete(),put:(k,o)=>col.doc(k).set(o)};
+  const slow=setTimeout(()=>msg.textContent='Still loading. Check your connection.',10000);
+  col.orderBy('at','desc').limit(1000).onSnapshot(s=>{
+    clearTimeout(slow);items=s.docs.map(d=>({...d.data(),id:d.id}));
+    if(msg.textContent.includes('oading'))msg.textContent='';
+    ready();render();
+  },()=>{clearTimeout(slow);msg.textContent='Couldn’t load your log. Reopen the page to try again.'});
+})();
+</script>
+</body>
+</html>
